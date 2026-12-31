@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>WATIID EDITH</title>
+  <style>
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; background: #060b18; color: #eef6ff; padding: 14px; }
+    h1 { color: #00e5ff; font-size: 20px; margin: 0 0 4px 0; }
+    .sub { color: #8ea8cf; font-size: 12px; margin-bottom: 14px; }
+    .card {
+      background: rgba(14, 24, 52, 0.9);
+      border: 1px solid rgba(0, 229, 255, 0.35);
+      border-radius: 12px; padding: 12px; margin-bottom: 12px;
+    }
+    .card h2 { margin: 0 0 8px 0; color: #00e5ff; font-size: 15px; }
+    input, select, button, textarea {
+      width: 100%; padding: 10px; border-radius: 8px;
+      border: 1px solid rgba(255,255,255,0.18);
+      background: #081226; color: #fff; margin-bottom: 8px; font-size: 14px;
+    }
+    button { background: #0099cc; border-color: #00e5ff; font-weight: bold; }
+    button.danger { background: #b91c1c; border-color: #ef4444; }
+    .item {
+      background: rgba(255,255,255,0.05); padding: 8px;
+      border-radius: 8px; margin-bottom: 6px; font-size: 13px;
+      border-left: 3px solid #00e5ff; white-space: pre-wrap;
+    }
+    video { width: 100%; max-height: 220px; background: #000; border-radius: 8px; display: none; }
+    .row { display: flex; gap: 8px; }
+  </style>
+</head>
+<body>
+  <h1>WATIID EDITH</h1>
+  <div class="sub">Mobil Arayüz • v1.2 • Yerel API ve Hafıza</div>
+
+  <div class="card">
+    <h2>API Ayarları (Bu Cihazda Saklanır)</h2>
+    <select id="providerSelect" onchange="loadKeyInput()">
+      <option value="gemini">Gemini</option>
+      <option value="openai">OpenAI (ChatGPT)</option>
+      <option value="anthropic">Claude</option>
+      <option value="perplexity">Perplexity</option>
+    </select>
+    <input id="apiKeyInput" type="password" placeholder="API anahtarını buraya yapıştır..." />
+    <div class="row">
+      <button onclick="saveApiKey()">Anahtarı Kaydet</button>
+      <button class="danger" onclick="clearApiKey()">Anahtarı Sil</button>
+    </div>
+    <div id="keyStatus" class="sub"></div>
+  </div>
+
+  <div class="card">
+    <h2>Yapay Zekâ Sohbeti</h2>
+    <textarea id="aiPrompt" rows="2" placeholder="Bir soru yaz veya görev ver..."></textarea>
+    <button onclick="askSelectedAI()">Seçili API ile Sor</button>
+    <div id="aiReply" class="item">Henüz yanıt yok.</div>
+  </div>
+
+  <div class="card">
+    <h2>Kullanıcı</h2>
+    <select id="userSelect" onchange="renderAll()">
+      <option value="Wail">Wail (Kurucu)</option>
+      <option value="Tiba">Tiba</option>
+      <option value="Dima">Dima</option>
+    </select>
+  </div>
+
+  <div class="card">
+    <h2>Görev Tahtası</h2>
+    <input id="taskInput" placeholder="Yeni görev yaz..." />
+    <select id="agentSelect">
+      <option value="Ollama">Ollama (Yerel)</option>
+      <option value="Gemini">Gemini</option>
+      <option value="Claude">Claude</option>
+      <option value="Perplexity">Perplexity</option>
+      <option value="Manus">Manus</option>
+    </select>
+    <button onclick="addTask()">Görev Ekle</button>
+    <div id="taskList"></div>
+  </div>
+
+  <div class="card">
+    <h2>Özel Hafıza (Kişiye Özel)</h2>
+    <input id="memInput" placeholder="Kendine not ekle..." />
+    <button onclick="addMem()">Hafızaya Kaydet</button>
+    <div id="memList"></div>
+  </div>
+
+  <div class="card">
+    <h2>Ses ve Kamera (İzinli)</h2>
+    <div class="row">
+      <button onclick="startVoice()">Sesli Not</button>
+      <button onclick="toggleCam()">Kamerayı Aç / Kapat</button>
+    </div>
+    <video id="camView" autoplay playsinline></video>
+  </div>
+
+  <div class="card">
+    <h2>Acil Durdurma</h2>
+    <button class="danger" onclick="clearStop()">Yerel Kayıtları Temizle</button>
+  </div>
+
+  <script>
+    let camStream = null;
+
+    function keyStorageName(provider) {
+      return 'edith_api_key_' + provider;
+    }
+
+    function loadKeyInput() {
+      const p = document.getElementById('providerSelect').value;
+      const val = localStorage.getItem(keyStorageName(p)) || '';
+      document.getElementById('apiKeyInput').value = val;
+      document.getElementById('keyStatus').textContent = val
+        ? `${p.toUpperCase()} anahtarı bu cihazda kayıtlı.`
+        : `${p.toUpperCase()} için anahtar girilmemiş.`;
+    }
+
+    function saveApiKey() {
+      const p = document.getElementById('providerSelect').value;
+      const val = document.getElementById('apiKeyInput').value.trim();
+      if (!val) return alert('Önce API anahtarını yapıştır.');
+      localStorage.setItem(keyStorageName(p), val);
+      loadKeyInput();
+    }
+
+    function clearApiKey() {
+      const p = document.getElementById('providerSelect').value;
+      localStorage.removeItem(keyStorageName(p));
+      loadKeyInput();
+    }
+
+    async function askSelectedAI() {
+      const p = document.getElementById('providerSelect').value;
+      const key = (localStorage.getItem(keyStorageName(p)) || '').trim();
+      const prompt = document.getElementById('aiPrompt').value.trim();
+      const out = document.getElementById('aiReply');
+
+      if (!key) {
+        out.textContent = 'Önce seçili servis için API anahtarı kaydetmelisin.';
+        return;
+      }
+      if (!prompt) {
+        out.textContent = 'Önce bir soru veya görev yazmalısın.';
+        return;
+      }
+
+      out.textContent = 'İstek gönderiliyor...';
+
+      try {
+        if (p === 'gemini') {
+          const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(key)}`;
+          const res = await fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              contents: [{ parts: [{ text: prompt }] }]
+            })
+          });
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.error?.message || `HTTP ${res.status}`);
+          const text = data.candidates?.[0]?.content?.parts?.[0]?.text || 'Yanıt metni boş döndü.';
+          out.textContent = text;
+        } else if (p === 'openai') {
+          const res = await fetch('https://api.openai.com/v1/chat/completions', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': `Bearer ${key}`
+            },
+            body: JSON.stringify({
+              model: 'gpt-4o-mini',
+              messages: [{ role: 'user', content: prompt }]
+            })
+          });
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.error?.message || `HTTP ${res.status}`);
+          out.textContent = data.choices?.[0]?.message?.content || 'Yanıt metni boş döndü.';
+        } else if (p === 'anthropic') {
+          const res = await fetch('https://api.anthropic.com/v1/messages', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'x-api-key': key,
+              'anthropic-version': '2023-06-01',
+              'anthropic-dangerous-direct-browser-access': 'true'
+            },
+            body: JSON.stringify({
+              model: 'claude-3-5-haiku-latest',
+              max_tokens: 512,
+              messages: [{ role: 'user', content: prompt }]
+            })
+          });
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.error?.message || `HTTP ${res.status}`);
+          out.textContent = data.content?.[0]?.text || 'Yanıt metni boş döndü.';
+        } else if (p === 'perplexity') {
+          const res = await fetch('https://api.perplexity.ai/chat/completions', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': `Bearer ${key}`
+            },
+            body: JSON.stringify({
+              model: 'sonar',
+              messages: [{ role: 'user', content: prompt }]
+            })
+          });
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.error?.message || `HTTP ${res.status}`);
+          out.textContent = data.choices?.[0]?.message?.content || 'Yanıt metni boş döndü.';
+        }
+      } catch (err) {
+        out.textContent = 'API isteği başarısız: ' + (err.message || err);
+      }
+    }
+
+    function getUser() {
+      return document.getElementById('userSelect').value;
+    }
+
+    function loadList(key) {
+      try { return JSON.parse(localStorage.getItem(key) || '[]'); }
+      catch { return []; }
+    }
+
+    function saveList(key, arr) {
+      localStorage.setItem(key, JSON.stringify(arr));
+    }
+
+    function addTask() {
+      const title = document.getElementById('taskInput').value.trim();
+      const agent = document.getElementById('agentSelect').value;
+      if (!title) return;
+      const key = 'edith_tasks_' + getUser();
+      const tasks = loadList(key);
+      tasks.unshift({ title, agent, time: new Date().toLocaleTimeString('tr-TR') });
+      saveList(key, tasks);
+      document.getElementById('taskInput').value = '';
+      renderAll();
+    }
+
+    function addMem() {
+      const note = document.getElementById('memInput').value.trim();
+      if (!note) return;
+      const key = 'edith_mem_' + getUser();
+      const mems = loadList(key);
+      mems.unshift({ note, time: new Date().toLocaleTimeString('tr-TR') });
+      saveList(key, mems);
+      document.getElementById('memInput').value = '';
+      renderAll();
+    }
+
+    function renderAll() {
+      const user = getUser();
+      const tasks = loadList('edith_tasks_' + user);
+      const mems = loadList('edith_mem_' + user);
+
+      document.getElementById('taskList').innerHTML = tasks.length
+        ? tasks.map(t => `<div class="item"><b>${t.agent}</b> (${t.time}): ${t.title}</div>`).join('')
+        : '<div class="sub">Henüz görev yok.</div>';
+
+      document.getElementById('memList').innerHTML = mems.length
+        ? mems.map(m => `<div class="item">(${m.time}) ${m.note}</div>`).join('')
+        : '<div class="sub">Özel hafıza boş.</div>';
+    }
+
+    function startVoice() {
+      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SR) return alert('Cihaz/tarayıcı ses tanımayı desteklemiyor.');
+      const rec = new SR();
+      rec.lang = 'tr-TR';
+      rec.onresult = e => {
+        document.getElementById('taskInput').value = e.results[0][0].transcript;
+      };
+      rec.start();
+    }
+
+    async function toggleCam() {
+      const v = document.getElementById('camView');
+      if (camStream) {
+        camStream.getTracks().forEach(t => t.stop());
+        camStream = null;
+        v.style.display = 'none';
+        return;
+      }
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        return alert('Kamera erişimi desteklenmiyor.');
+      }
+      try {
+        camStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+        v.srcObject = camStream;
+        v.style.display = 'block';
+      } catch (e) {
+        alert('Kamera izni verilmedi.');
+      }
+    }
+
+    function clearStop() {
+      if (!confirm('Bu kullanıcının yerel kayıtları temizlensin mi?')) return;
+      const user = getUser();
+      localStorage.removeItem('edith_tasks_' + user);
+      localStorage.removeItem('edith_mem_' + user);
+      renderAll();
+    }
+
+    loadKeyInput();
+    renderAll();
+  </script>
+</body>
+</html>
